@@ -16,6 +16,7 @@
 #include <rime/key_event.h>
 #include <rime/menu.h>
 #include <rime/processor.h>
+#include <rime/profiler.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/segmentor.h>
@@ -37,6 +38,8 @@ struct Condition {
 template <typename T>
 struct ComponentEntry {
   an<T> component;
+  string klass;
+  string name_space;
   Condition condition;
   bool has_condition = false;
   bool enabled = true;
@@ -118,8 +121,8 @@ class ConcreteEngine : public Engine {
   vector<ComponentEntry<Segmentor>> segmentors_;
   vector<ComponentEntry<Translator>> translators_;
   vector<ComponentEntry<Filter>> filters_;
-  vector<of<Formatter>> formatters_;
-  vector<of<Processor>> post_processors_;
+  vector<ComponentEntry<Formatter>> formatters_;
+  vector<ComponentEntry<Processor>> post_processors_;
   an<Switcher> switcher_;
 };
 
@@ -166,10 +169,12 @@ ConcreteEngine::~ConcreteEngine() {
 
 bool ConcreteEngine::ProcessKey(const KeyEvent& key_event, bool synthetic) {
   DLOG(INFO) << "process key: " << key_event << ", synthetic: " << synthetic;
+  RIME_PROFILE_SCOPE("engine", "ProcessKey");
   ProcessResult ret = kNoop;
   for (auto& entry : processors_) {
     if (!entry.enabled)
       continue;
+    RIME_PROFILE_SCOPE("processor", entry.klass);
     ret = entry.component->ProcessKeyEvent(key_event);
     if (ret == kRejected)
       break;
@@ -182,8 +187,9 @@ bool ConcreteEngine::ProcessKey(const KeyEvent& key_event, bool synthetic) {
     context_->commit_history().Push(key_event);
   }
   // post-processing
-  for (auto& processor : post_processors_) {
-    ret = processor->ProcessKeyEvent(key_event);
+  for (auto& entry : post_processors_) {
+    RIME_PROFILE_SCOPE("post_processor", entry.klass);
+    ret = entry.component->ProcessKeyEvent(key_event);
     if (ret == kRejected)
       break;
     if (ret == kAccepted)
@@ -231,6 +237,7 @@ void ConcreteEngine::OnPropertyUpdate(Context* ctx, const string& property) {
 void ConcreteEngine::Compose(Context* ctx) {
   if (!ctx)
     return;
+  RIME_PROFILE_SCOPE("engine", "Compose");
   Composition& comp = ctx->composition();
   const string active_input = ctx->input().substr(0, ctx->caret_pos());
   DLOG(INFO) << "active input: " << active_input;
@@ -240,8 +247,14 @@ void ConcreteEngine::Compose(Context* ctx) {
     // translate one segment past caret pos.
     comp.Reset(ctx->input());
   }
-  CalculateSegmentation(&comp);
-  TranslateSegments(&comp);
+  {
+    RIME_PROFILE_SCOPE("engine", "CalcSeg");
+    CalculateSegmentation(&comp);
+  }
+  {
+    RIME_PROFILE_SCOPE("engine", "TransSeg");
+    TranslateSegments(&comp);
+  }
   DLOG(INFO) << "composition: [" << comp.GetDebugText() << "]";
 }
 
@@ -257,6 +270,7 @@ void ConcreteEngine::CalculateSegmentation(Segmentation* segments) {
     for (auto& entry : segmentors_) {
       if (!entry.enabled)
         continue;
+      RIME_PROFILE_SCOPE("segmentor", entry.klass);
       if (!entry.component->Proceed(segments))
         break;
     }
@@ -279,8 +293,21 @@ void ConcreteEngine::CalculateSegmentation(Segmentation* segments) {
     segments->Forward();
 }
 
+inline string MakeTranslatorProfileName(const string& klass,
+                                        const string& name_space,
+                                        int segment_index,
+                                        size_t input_length) {
+  string name = klass;
+  if (!name_space.empty() && name_space != "translator" && name_space != name)
+    name += "@" + name_space;
+  name +=
+      "|s" + std::to_string(segment_index) + "l" + std::to_string(input_length);
+  return name;
+}
+
 void ConcreteEngine::TranslateSegments(Segmentation* segments) {
   DLOG(INFO) << "TranslateSegments: " << *segments;
+  int segment_index = 0;
   for (Segment& segment : *segments) {
     DLOG(INFO) << "segment [" << segment.start << ", " << segment.end
                << "), status: " << segment.status;
@@ -293,6 +320,9 @@ void ConcreteEngine::TranslateSegments(Segmentation* segments) {
     for (auto& entry : translators_) {
       if (!entry.enabled)
         continue;
+      RIME_PROFILE_SCOPE(
+          "translator", MakeTranslatorProfileName(entry.klass, entry.name_space,
+                                                  segment_index, len));
       auto translation = entry.component->Query(input, segment);
       if (!translation)
         continue;
@@ -305,12 +335,14 @@ void ConcreteEngine::TranslateSegments(Segmentation* segments) {
     }
     for (auto& entry : filters_) {
       if (entry.enabled && entry.component->AppliesToSegment(&segment)) {
+        RIME_PROFILE_SCOPE("filter", entry.klass);
         menu->AddFilter(entry.component.get());
       }
     }
     segment.status = Segment::kGuess;
     segment.menu = menu;
     segment.selected_index = 0;
+    ++segment_index;
   }
 }
 
@@ -318,8 +350,9 @@ void ConcreteEngine::FormatText(string* text) {
   if (formatters_.empty())
     return;
   DLOG(INFO) << "applying formatters.";
-  for (auto& formatter : formatters_) {
-    formatter->Format(text);
+  for (auto& entry : formatters_) {
+    RIME_PROFILE_SCOPE("formatter", entry.klass);
+    entry.component->Format(text);
   }
 }
 
@@ -549,6 +582,8 @@ inline void CreateComponentsFromList(
       }
       an<T> instance(component);
       entry.component = instance;
+      entry.klass = ticket.klass;
+      entry.name_space = ticket.name_space;
       UpdateComponentEnabled(entry, engine->context());
       target_collection.push_back(entry);
     }
@@ -566,6 +601,8 @@ void ConcreteEngine::InitializeComponents() {
   if (switcher_) {
     ComponentEntry<Processor> entry;
     entry.component = switcher_;
+    entry.klass = "switcher";
+    entry.name_space = "switcher";
     processors_.push_back(entry);
     if (schema_->schema_id() == ".default") {
       if (Schema* schema = switcher_->CreateSchema()) {
@@ -592,7 +629,11 @@ void ConcreteEngine::InitializeComponents() {
   if (c_formatter) {
     an<Formatter> f(c_formatter->Create(Ticket(this)));
     if (f) {
-      formatters_.push_back(f);
+      ComponentEntry<Formatter> entry;
+      entry.component = f;
+      entry.klass = "shape_formatter";
+      entry.name_space = "formatter";
+      formatters_.push_back(entry);
     } else {
       LOG(WARNING) << "failed to create shape_formatter.";
     }
@@ -604,7 +645,11 @@ void ConcreteEngine::InitializeComponents() {
   if (c_processor) {
     an<Processor> p(c_processor->Create(Ticket(this)));
     if (p) {
-      post_processors_.push_back(p);
+      ComponentEntry<Processor> entry;
+      entry.component = p;
+      entry.klass = "shape_processor";
+      entry.name_space = "post_processor";
+      post_processors_.push_back(entry);
     } else {
       LOG(WARNING) << "failed to create shape_processor.";
     }
