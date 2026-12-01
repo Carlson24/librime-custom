@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <utility>
 #include "rime/config/config_component.h"
 #include "rime/registry.h"
 
@@ -92,6 +93,97 @@ TEST_F(RimeDeploymentTasksTest, InstallationUpdate) {
     EXPECT_TRUE(config.HasKey("sync_dir"));
     EXPECT_EQ(config["sync_dir"].ToString(), sync_dir);
   }
+}
+
+namespace {
+
+path WriteSchemaWithBuildInfo(const string& schema_id) {
+  const path file(schema_id + ".schema.yaml");
+  std::ofstream out(file.string());
+  out << "schema:\n"
+      << "  schema_id: " << schema_id << "\n"
+      << "  name: " << schema_id << "\n"
+      << "__build_info:\n"
+      << "  timestamps: {}\n";
+  return file;
+}
+
+struct SchemaFileGuard {
+  explicit SchemaFileGuard(string id) : schema_id(std::move(id)) {}
+  ~SchemaFileGuard() {
+    std::error_code ec;
+    fs::remove(path(schema_id + ".schema.yaml"), ec);
+  }
+  string schema_id;
+};
+
+}  // namespace
+
+TEST_F(RimeDeploymentTasksTest, SchemaUpdateProvidersRunInOrder) {
+  const string schema_id = "schema_update_provider_order_test";
+  SchemaFileGuard guard(schema_id);
+  const path schema_file = WriteSchemaWithBuildInfo(schema_id);
+  Deployer deployer;
+  deployer.shared_data_dir = deployer.user_data_dir = path(".");
+  deployer.prebuilt_data_dir = deployer.staging_dir = path(".");
+
+  vector<string> calls;
+  ASSERT_TRUE(
+      deployer.AddSchemaUpdateProvider([&](Deployer*, const string& id) {
+        calls.push_back("first:" + id);
+        return true;
+      }));
+  ASSERT_TRUE(
+      deployer.AddSchemaUpdateProvider([&](Deployer*, const string& id) {
+        calls.push_back("second:" + id);
+        return true;
+      }));
+
+  SchemaUpdate task(schema_file);
+  EXPECT_TRUE(task.Run(&deployer));
+  EXPECT_EQ((vector<string>{"first:" + schema_id, "second:" + schema_id}),
+            calls);
+}
+
+TEST_F(RimeDeploymentTasksTest, SchemaUpdateProviderFailureFailsTask) {
+  const string schema_id = "schema_update_provider_failure_test";
+  SchemaFileGuard guard(schema_id);
+  const path schema_file = WriteSchemaWithBuildInfo(schema_id);
+  Deployer deployer;
+  deployer.shared_data_dir = deployer.user_data_dir = path(".");
+  deployer.prebuilt_data_dir = deployer.staging_dir = path(".");
+
+  bool called = false;
+  ASSERT_TRUE(
+      deployer.AddSchemaUpdateProvider([&](Deployer*, const string& id) {
+        called = true;
+        EXPECT_EQ(schema_id, id);
+        return false;
+      }));
+
+  SchemaUpdate task(schema_file);
+  EXPECT_FALSE(task.Run(&deployer));
+  EXPECT_TRUE(called);
+}
+
+TEST_F(RimeDeploymentTasksTest, ClearSchemaUpdateProviders) {
+  const string schema_id = "schema_update_provider_clear_test";
+  SchemaFileGuard guard(schema_id);
+  const path schema_file = WriteSchemaWithBuildInfo(schema_id);
+  Deployer deployer;
+  deployer.shared_data_dir = deployer.user_data_dir = path(".");
+  deployer.prebuilt_data_dir = deployer.staging_dir = path(".");
+
+  bool called = false;
+  ASSERT_TRUE(deployer.AddSchemaUpdateProvider([&](Deployer*, const string&) {
+    called = true;
+    return true;
+  }));
+  deployer.ClearSchemaUpdateProviders();
+
+  SchemaUpdate task(schema_file);
+  EXPECT_TRUE(task.Run(&deployer));
+  EXPECT_FALSE(called);
 }
 
 TEST_F(RimeDeploymentTasksTest, InstallationUpdateRecover) {

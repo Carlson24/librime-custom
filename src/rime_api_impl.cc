@@ -789,6 +789,30 @@ RIME_DEPRECATED Bool RimeRunTask(const char* task_name) {
   return Bool(deployer.RunTask(task_name));
 }
 
+static Bool RimeAddDeployTaskProvider(RimeDeployTaskProvider provider,
+                                      void* context) {
+  if (!provider)
+    return False;
+  return Bool(Service::instance().deployer().AddDeployTaskProvider(
+      [provider, context](Deployer*) { return provider(context) != 0; }));
+}
+
+static Bool RimeScheduleTask(const char* task_name) {
+  if (!task_name)
+    return False;
+  return Bool(Service::instance().deployer().ScheduleTask(task_name));
+}
+
+static Bool RimeAddSchemaUpdateProvider(RimeSchemaUpdateProvider provider,
+                                        void* context) {
+  if (!provider)
+    return False;
+  return Bool(Service::instance().deployer().AddSchemaUpdateProvider(
+      [provider, context](Deployer*, const string& schema_id) {
+        return provider(context, schema_id.c_str()) != 0;
+      }));
+}
+
 RIME_DEPRECATED const char* RimeGetSharedDataDir() {
   Deployer& deployer(Service::instance().deployer());
   static string string_path;
@@ -1279,6 +1303,9 @@ RIME_API RIME_FLAVORED(RimeApi) * RIME_FLAVORED(rime_get_api)() {
     s_api.change_page = &RimeChangePage;
     s_api.get_candidate_preview = &RimeGetCandidatePreview;
     s_api.free_candidate_preview = &RimeFreeCandidatePreview;
+    s_api.add_deploy_task_provider = &RimeAddDeployTaskProvider;
+    s_api.schedule_task = &RimeScheduleTask;
+    s_api.add_schema_update_provider = &RimeAddSchemaUpdateProvider;
   }
   return &s_api;
 }

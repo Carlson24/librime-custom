@@ -79,6 +79,8 @@ void Service::StartService() {
 
 void Service::StopService() {
   started_ = false;
+  deployer_.ClearDeployTaskProviders();
+  deployer_.ClearSchemaUpdateProviders();
   CleanupAllSessions();
 }
 

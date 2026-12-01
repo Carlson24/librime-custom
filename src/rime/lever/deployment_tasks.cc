@@ -394,7 +394,7 @@ bool SchemaUpdate::Run(Deployer* deployer) {
   string dict_name;
   if (!config->GetString("translator/dictionary", &dict_name)) {
     // not requiring a dictionary
-    return true;
+    return deployer->InvokeSchemaUpdateProviders(schema_id) == 0;
   }
   LOG(INFO) << "preparing dictionary '" << dict_name << "'.";
   if (!MaybeCreateDirectory(deployer->staging_dir)) {
@@ -404,7 +404,7 @@ bool SchemaUpdate::Run(Deployer* deployer) {
   switch (CreateDictionaryCompileUnit(schema_id, std::move(config), verbose_,
                                       &unit)) {
     case CompileUnitResult::kTrivial:
-      return true;
+      return deployer->InvokeSchemaUpdateProviders(schema_id) == 0;
     case CompileUnitResult::kError:
       return false;
     case CompileUnitResult::kCreated:
@@ -422,7 +422,10 @@ bool SchemaUpdate::Run(Deployer* deployer) {
     LOG(ERROR) << "error in compile graph.";
     return false;
   }
-  return result->failure == 0;
+  if (result->failure != 0) {
+    return false;
+  }
+  return deployer->InvokeSchemaUpdateProviders(schema_id) == 0;
 }
 
 ConfigFileUpdate::ConfigFileUpdate(TaskInitializer arg) {
