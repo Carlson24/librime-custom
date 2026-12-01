@@ -4,17 +4,18 @@
 #include <initializer_list>
 
 #include <rime/common.h>
+#include <rime_api.h>
 
 namespace rime {
 namespace strings {
 
 enum class SplitBehavior { KeepToken, SkipToken };
 
-vector<string> split(const string& str,
-                     const string& delim,
-                     SplitBehavior behavior);
+RIME_DLL vector<string> split(const string& str,
+                              const string& delim,
+                              SplitBehavior behavior);
 
-vector<string> split(const string& str, const string& delim);
+RIME_DLL vector<string> split(const string& str, const string& delim);
 
 template <typename Iter, typename T>
 string join(Iter start, Iter end, T&& delim) {

@@ -272,6 +272,35 @@ typedef void (*RimeLogHandler)(void* user_data,
                                const char* message);
 
 /*!
+ * Deployment task provider callback.
+ *
+ * Called after all regular deployment tasks have succeeded and before the
+ * final "deploy" notification is sent. The provider may call
+ * RimeApi::schedule_task() to append one or more tasks to the same
+ * deployment. Those tasks run before the final notification, so the
+ * frontend does not see "deploy/success" until the plugin work is done.
+ *
+ * Return True on success; returning False or throwing an exception marks the
+ * deployment as failed.
+ *
+ * Only maintenance deployments (start_maintenance / sync_user_data) invoke
+ * providers.
+ */
+typedef Bool (*RimeDeployTaskProvider)(void* context);
+
+/*!
+ * Schema update provider callback.
+ *
+ * Called after a single schema has been successfully updated, including a
+ * non-maintenance deploy_schema. The provider receives the schema id and runs
+ * before the schema update reports success.
+ *
+ * Return True on success; returning False or throwing an exception fails the
+ * schema update.
+ */
+typedef Bool (*RimeSchemaUpdateProvider)(void* context, const char* schema_id);
+
+/*!
  *  Extend the structure to publish custom data/functions in your specific
  * module
  */
@@ -558,6 +587,17 @@ typedef struct RIME_FLAVORED(rime_api_t) {
 
   //! route log records to a handler; NULL restores the built-in backend
   void (*set_log_handler)(RimeLogHandler handler, void* user_data);
+
+  //! register a provider called after regular deployment tasks succeed and
+  //! before the final deploy notification
+  Bool (*add_deploy_task_provider)(RimeDeployTaskProvider provider,
+                                   void* context);
+  //! append a registered DeploymentTask to the current deployment; usually
+  //! called from a deploy task provider
+  Bool (*schedule_task)(const char* task_name);
+  //! register a provider called after a schema update succeeds
+  Bool (*add_schema_update_provider)(RimeSchemaUpdateProvider provider,
+                                     void* context);
 } RIME_FLAVORED(RimeApi);
 
 //! API entry
