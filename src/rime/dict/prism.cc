@@ -372,4 +372,8 @@ uint32_t Prism::schema_file_checksum() const {
   return metadata_ ? metadata_->schema_file_checksum : 0;
 }
 
+uint32_t Prism::num_syllables() const {
+  return metadata_ ? metadata_->num_syllables : 0;
+}
+
 }  // namespace rime

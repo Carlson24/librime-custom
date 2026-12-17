@@ -92,8 +92,9 @@ class Prism : public MappedFile {
 
   RIME_DLL size_t array_size() const;
   RIME_DLL size_t max_key_length() const;
-  uint32_t dict_file_checksum() const;
-  uint32_t schema_file_checksum() const;
+  RIME_DLL uint32_t dict_file_checksum() const;
+  RIME_DLL uint32_t schema_file_checksum() const;
+  RIME_DLL uint32_t num_syllables() const;
   Darts::DoubleArray& trie() const { return *trie_; }
 
  protected:

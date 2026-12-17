@@ -188,7 +188,8 @@ static bool get_dict_files_from_settings(vector<path>* dict_files,
 
 static uint32_t compute_dict_file_checksum(uint32_t initial_checksum,
                                            const vector<path>& dict_files,
-                                           DictSettings& settings) {
+                                           DictSettings& settings,
+                                           ResourceResolver* source_resolver) {
   if (dict_files.empty()) {
     return initial_checksum;
   }
@@ -198,6 +199,13 @@ static uint32_t compute_dict_file_checksum(uint32_t initial_checksum,
   }
   if (settings.use_preset_vocabulary()) {
     cc.ProcessFile(PresetVocabulary::DictFilePath(settings.vocabulary()));
+  }
+  string aux_file_name = settings.auxiliary_code_file();
+  if (!aux_file_name.empty()) {
+    auto aux_file = source_resolver->ResolvePath(aux_file_name);
+    if (std::filesystem::exists(aux_file)) {
+      cc.ProcessFile(aux_file);
+    }
   }
   return cc.Checksum();
 }
@@ -219,14 +227,18 @@ bool DictCompiler::Compile(const path& schema_file) {
                                     source_resolver_.get())) {
     return false;
   }
-  uint32_t dict_file_checksum =
-      compute_dict_file_checksum(0, dict_files, settings);
+  uint32_t dict_file_checksum = compute_dict_file_checksum(
+      0, dict_files, settings, source_resolver_.get());
   uint32_t schema_file_checksum =
       schema_file.empty() ? 0 : Checksum(schema_file);
   bool rebuild_table = false;
   bool rebuild_prism = false;
+  bool table_loaded = false;
+  uint32_t table_num_syllables = 0;
   const auto& primary_table = tables_[0];
   if (primary_table->Exists() && primary_table->Load()) {
+    table_loaded = true;
+    table_num_syllables = primary_table->metadata()->num_syllables;
     if (build_table_from_source) {
       rebuild_table =
           primary_table->dict_file_checksum() != dict_file_checksum ||
@@ -246,6 +258,11 @@ bool DictCompiler::Compile(const path& schema_file) {
   if (prism_->Exists() && prism_->Load()) {
     rebuild_prism = prism_->dict_file_checksum() != dict_file_checksum ||
                     prism_->schema_file_checksum() != schema_file_checksum;
+    if (!rebuild_prism && table_loaded &&
+        prism_->num_syllables() != table_num_syllables) {
+      LOG(WARNING) << "prism syllabary is out of sync with table; rebuilding.";
+      rebuild_prism = true;
+    }
     prism_->Close();
   } else {
     rebuild_prism = true;
@@ -266,6 +283,9 @@ bool DictCompiler::Compile(const path& schema_file) {
   }
   if (build_table_from_source && (options_ & kRebuildTable)) {
     rebuild_table = true;
+  }
+  if (rebuild_table) {
+    rebuild_prism = true;
   }
   if (options_ & kRebuildPrism) {
     rebuild_prism = true;
@@ -314,8 +334,8 @@ bool DictCompiler::Compile(const path& schema_file) {
     // Build the collector only after the early exits so `syllabary` stays
     // available for the next pack when this one is skipped.
     EntryCollector collector(std::move(syllabary));
-    uint32_t pack_file_checksum =
-        compute_dict_file_checksum(dict_file_checksum, dict_files, settings);
+    uint32_t pack_file_checksum = compute_dict_file_checksum(
+        dict_file_checksum, dict_files, settings, source_resolver_.get());
     bool rebuild_pack = true;
     if (pack_table->Exists() && pack_table->Load()) {
       rebuild_pack = pack_table->dict_file_checksum() != pack_file_checksum ||
@@ -356,6 +376,20 @@ bool DictCompiler::BuildTable(int table_index,
   table = New<Table>(target_path);
 
   collector.Configure(settings);
+  string aux_file_name = settings->auxiliary_code_file();
+  if (!aux_file_name.empty()) {
+    auto aux_file = source_resolver_->ResolvePath(aux_file_name);
+    if (std::filesystem::exists(aux_file)) {
+      if (collector.LoadAuxiliaryCodes(aux_file)) {
+        collector.set_auxiliary_code_separator(
+            settings->auxiliary_code_separator());
+        collector.set_auxiliary_ignore_chars(
+            settings->auxiliary_code_ignore_chars());
+      }
+    } else {
+      LOG(ERROR) << "auxiliary code file '" << aux_file << "' does not exist.";
+    }
+  }
   collector.Collect(dict_files);
   if (options_ & kDump) {
     path dump_path(table->file_path());

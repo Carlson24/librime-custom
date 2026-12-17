@@ -173,6 +173,66 @@ TEST_F(RimeEntryCollectorTest, DeduplicatesEntriesAddedDuringEncoding) {
   ExpectEntry(collector, "word", "a", 1.0);
 }
 
+TEST_F(RimeEntryCollectorTest, PreservesToneNumbersByDefault) {
+  auto file = WriteFile("tone_default.dict.yaml",
+                        "---\nname: tone_default\nversion: '1'\n...\n"
+                        "想\txiang3\t10\n"
+                        "好\thao3\t10\n");
+  rime::DictSettings settings;
+  TestEntryCollector collector;
+  collector.Configure(&settings);
+  collector.Collect(file);
+  collector.Finish();
+  ExpectEntry(collector, "想", "xiang3", 10);
+  ExpectEntry(collector, "好", "hao3", 10);
+}
+
+TEST_F(RimeEntryCollectorTest, StripsToneNumbersWhenDisabled) {
+  auto file = WriteFile("tone_disabled.dict.yaml",
+                        "---\nname: tone_disabled\nversion: '1'\n...\n"
+                        "你\tni3\t10\n"
+                        "好\thao3\t10\n"
+                        "想\txiang3\t10\n"
+                        "啊\ta0\t10\n"
+                        "嗨\thai10\t10\n"
+                        "字\tzi1;ab12\t10\n"
+                        "你好\t\t5\n");
+  rime::DictSettings settings;
+  settings["enable_tone"] = false;
+  TestEntryCollector collector;
+  collector.Configure(&settings);
+  collector.Collect(file);
+  collector.Finish();
+  ExpectEntry(collector, "你", "ni", 10);
+  ExpectEntry(collector, "好", "hao", 10);
+  ExpectEntry(collector, "想", "xiang", 10);
+  ExpectEntry(collector, "啊", "a", 10);
+  ExpectEntry(collector, "嗨", "hai", 10);
+  ExpectEntry(collector, "字", "zi;ab12", 10);
+  ExpectEntry(collector, "你好", "ni hao", 5);
+}
+
+TEST_F(RimeEntryCollectorTest, StripsToneNumbersBeforeAppendingAuxiliaryCodes) {
+  auto aux = WriteFile("tone_aux.txt", "你\tre\n好\tnz\n");
+  auto file = WriteFile("tone_aux.dict.yaml",
+                        "---\nname: tone_aux\nversion: '1'\n...\n"
+                        "你\tni3\t10\n"
+                        "好\thao3\t10\n"
+                        "字\tzi1;ab12\t10\n");
+  rime::DictSettings settings;
+  settings["enable_tone"] = false;
+  TestEntryCollector collector;
+  collector.Configure(&settings);
+  ASSERT_TRUE(collector.LoadAuxiliaryCodes(aux));
+  collector.set_auxiliary_code_separator(";");
+  collector.set_auxiliary_ignore_chars("");
+  collector.Collect(file);
+  collector.Finish();
+  ExpectEntry(collector, "你", "ni;re", 10);
+  ExpectEntry(collector, "好", "hao;nz", 10);
+  ExpectEntry(collector, "字", "zi;ab12", 10);
+}
+
 TEST_F(RimeEntryCollectorTest, PresetWeightsDeduplicationAndRelease) {
   auto preset = WriteFile("preset.txt",
                           "a\t100\n"

@@ -26,7 +26,8 @@ endif()
 target_compile_definitions(rime_test PRIVATE
   RIME_OPENCC_DICT_DIR="${Opencc_DICT_DIR}")
 
-file(GLOB test_data_files ${PROJECT_SOURCE_DIR}/data/test/*.yaml)
+file(GLOB test_data_files ${PROJECT_SOURCE_DIR}/data/test/*.yaml
+  ${PROJECT_SOURCE_DIR}/data/test/*.aux.txt)
 add_custom_target(rime_test_data ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory "${rime_test_output_dir}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${test_data_files} "${rime_test_output_dir}")
