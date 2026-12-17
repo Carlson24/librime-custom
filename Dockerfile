@@ -22,10 +22,12 @@ WORKDIR /librime
 COPY . .
 
 RUN bash install-plugins.sh \
-  rime/librime-charcode \
   hchunhui/librime-lua \
   lotem/librime-octagram \
-  rime/librime-predict
+  Carlson24/librime-user-predict \
+  Carlson24/librime-ids-reverse \
+  Carlson24/librime-rewrite \
+  Carlson24/librime-calculator
 
 RUN cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE:STRING=Release \

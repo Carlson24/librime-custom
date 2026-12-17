@@ -15,12 +15,12 @@ jobs:
   macos:
     uses: ./.github/workflows/macos-build.yml
     with:
-      rime_plugins: hchunhui/librime-lua lotem/librime-octagram rime/librime-predict
+      rime_plugins: hchunhui/librime-lua lotem/librime-octagram Carlson24/librime-user-predict Carlson24/librime-ids-reverse Carlson24/librime-rewrite Carlson24/librime-calculator
 
   windows:
     uses: ./.github/workflows/windows-build.yml
     with:
-      rime_plugins: hchunhui/librime-lua lotem/librime-octagram rime/librime-predict
+      rime_plugins: hchunhui/librime-lua lotem/librime-octagram Carlson24/librime-user-predict Carlson24/librime-ids-reverse Carlson24/librime-rewrite Carlson24/librime-calculator
 
   release:
     needs: [macos, windows]
