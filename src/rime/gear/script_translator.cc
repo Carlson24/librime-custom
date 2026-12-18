@@ -76,6 +76,14 @@ bool syllabify_dfs(SyllabifyTask* task, size_t depth, size_t current_pos) {
 
 }  // anonymous namespace
 
+static string SliceKeyXlitLiteral(const string& mask,
+                                  size_t start,
+                                  size_t length) {
+  if (mask.empty() || length == 0 || start >= mask.size())
+    return {};
+  return mask.substr(start, length);
+}
+
 class ScriptSyllabifier : public PhraseSyllabifier {
  public:
   ScriptSyllabifier(ScriptTranslator* translator,
@@ -84,11 +92,16 @@ class ScriptSyllabifier : public PhraseSyllabifier {
                     size_t start)
       : translator_(translator),
         input_(input),
+        literal_mask_(SliceKeyXlitLiteral(translator->key_xlit_literal(),
+                                          start,
+                                          input.size())),
         start_(start),
         syllabifier_(translator->delimiters(),
                      translator->enable_completion(),
                      translator->strict_spelling(),
-                     translator->canonicalizer()) {
+                     translator->canonicalizer(),
+                     translator->key_xlit(),
+                     &literal_mask_) {
     if (corrector) {
       syllabifier_.EnableCorrection(corrector);
     }
@@ -105,6 +118,7 @@ class ScriptSyllabifier : public PhraseSyllabifier {
  protected:
   ScriptTranslator* translator_;
   string input_;
+  string literal_mask_;
   size_t start_;
   Syllabifier syllabifier_;
   SyllableGraph syllable_graph_;
@@ -212,6 +226,24 @@ ScriptTranslator::ScriptTranslator(const Ticket& ticket)
   }
 }
 
+void ScriptTranslator::UpdateKeyXlit() {
+  Context* context = engine_ ? engine_->context() : nullptr;
+  string formula =
+      context ? context->get_property("layout_key_xlit") : string();
+  string literal =
+      context ? context->get_property("layout_key_xlit_literal") : string();
+  if (formula != key_xlit_property_) {
+    key_xlit_property_ = formula;
+    if (!key_xlit_.Load(formula)) {
+      LOG(WARNING) << "invalid key_xlit property: " << formula;
+      key_xlit_.Clear();
+    }
+  }
+  if (literal != key_xlit_literal_) {
+    key_xlit_literal_ = literal;
+  }
+}
+
 an<Translation> ScriptTranslator::Query(const string& input,
                                         const Segment& segment) {
   if (!dict_ || !dict_->loaded())
@@ -221,6 +253,7 @@ an<Translation> ScriptTranslator::Query(const string& input,
   DLOG(INFO) << "input = '" << input << "', [" << segment.start << ", "
              << segment.end << ")";
 
+  UpdateKeyXlit();
   FinishSession();
 
   bool enable_user_dict =

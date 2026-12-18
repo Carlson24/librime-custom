@@ -8,6 +8,7 @@
 #define RIME_SCRIPT_TRANSLATOR_H_
 
 #include <rime/algo/algebra.h>
+#include <rime/algo/key_xlit.h>
 #include <rime/common.h>
 #include <rime/gear/memory.h>
 #include <rime/gear/translator_commons.h>
@@ -52,6 +53,12 @@ class ScriptTranslator : public Translator,
   int max_word_length() const { return max_word_length_; }
   int core_word_length() const;
   Projection* canonicalizer() const { return canonicalizer_.get(); }
+  const KeyXlit* key_xlit() const {
+    return key_xlit_.empty() ? nullptr : &key_xlit_;
+  }
+  const string& key_xlit_literal() const { return key_xlit_literal_; }
+
+  void UpdateKeyXlit();
 
  protected:
   int max_homophones_ = 1;
@@ -62,6 +69,9 @@ class ScriptTranslator : public Translator,
   bool enable_correction_ = false;
   bool enable_word_completion_ = false;
   the<Projection> canonicalizer_;
+  KeyXlit key_xlit_;
+  string key_xlit_property_;
+  string key_xlit_literal_;
   the<Corrector> corrector_;
   the<Poet> poet_;
   vector<an<Phrase>> queue_;

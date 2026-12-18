@@ -92,6 +92,8 @@ bool Context::PopInput(size_t len) {
     return false;
   caret_pos_ -= len;
   input_.erase(caret_pos_, len);
+  if (input_.empty())
+    properties_.erase("layout_key_xlit_literal");
   update_notifier_(this);
   return true;
 }
@@ -100,6 +102,8 @@ bool Context::DeleteInput(size_t len) {
   if (caret_pos_ + len > input_.length())
     return false;
   input_.erase(caret_pos_, len);
+  if (input_.empty())
+    properties_.erase("layout_key_xlit_literal");
   update_notifier_(this);
   return true;
 }
@@ -108,6 +112,7 @@ void Context::Clear() {
   input_.clear();
   caret_pos_ = 0;
   composition_.clear();
+  properties_.erase("layout_key_xlit_literal");
   update_notifier_(this);
 }
 
@@ -281,6 +286,8 @@ void Context::set_composition(Composition&& comp) {
 void Context::set_input(const string& value) {
   input_ = value;
   caret_pos_ = input_.length();
+  if (input_.empty())
+    properties_.erase("layout_key_xlit_literal");
   update_notifier_(this);
 }
 

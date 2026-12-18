@@ -223,6 +223,11 @@ void ConcreteEngine::OnPropertyUpdate(Context* ctx, const string& property) {
   if (!ctx)
     return;
   LOG(INFO) << "updated property: " << property;
+  if ((property == "layout_key_xlit" ||
+       property == "layout_key_xlit_literal") &&
+      ctx->IsComposing()) {
+    ctx->RefreshNonConfirmedComposition();
+  }
   // notification
   string value = ctx->get_property(property);
   string msg(property + "=" + value);

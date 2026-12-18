@@ -14,6 +14,8 @@
 
 namespace rime {
 
+const size_t Code::kIndexCodeMaxLength;
+
 bool Code::operator<(const Code& other) const {
   if (size() != other.size())
     return size() < other.size();

@@ -19,6 +19,7 @@ namespace rime {
 class Corrector;
 class Prism;
 class Projection;
+class KeyXlit;
 
 using SyllableId = int32_t;
 
@@ -52,11 +53,15 @@ class Syllabifier {
   explicit Syllabifier(const string& delimiters,
                        bool enable_completion = false,
                        bool strict_spelling = false,
-                       Projection* canonicalizer = nullptr)
+                       Projection* canonicalizer = nullptr,
+                       const KeyXlit* key_xlit = nullptr,
+                       const string* key_xlit_literal = nullptr)
       : delimiters_(delimiters),
         enable_completion_(enable_completion),
         strict_spelling_(strict_spelling),
-        canonicalizer_(canonicalizer) {}
+        canonicalizer_(canonicalizer),
+        key_xlit_(key_xlit),
+        key_xlit_literal_(key_xlit_literal) {}
 
   RIME_DLL int BuildSyllableGraph(const string& input,
                                   Prism& prism,
@@ -71,6 +76,8 @@ class Syllabifier {
   bool enable_completion_ = false;
   bool strict_spelling_ = false;
   Projection* canonicalizer_ = nullptr;
+  const KeyXlit* key_xlit_ = nullptr;
+  const string* key_xlit_literal_ = nullptr;
   Corrector* corrector_ = nullptr;
 };
 

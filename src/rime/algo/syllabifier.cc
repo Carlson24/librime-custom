@@ -7,10 +7,12 @@
 //
 #include <algorithm>
 #include <queue>
+#include <set>
 #include <string_view>
 
 #include <boost/range/adaptor/reversed.hpp>
 
+#include <rime/algo/key_xlit.h>
 #include <rime/algo/syllabifier.h>
 #include <rime/dict/corrector.h>
 #include <rime/dict/prism.h>
@@ -68,7 +70,31 @@ int Syllabifier::BuildSyllableGraph(const string& input,
     set<SyllableId> exact_match_syllables;
     std::string_view current_input(input.data() + begin_pos,
                                    input.length() - begin_pos);
-    if (canonicalizer_) {
+    if (key_xlit_ && !key_xlit_->empty()) {
+      const size_t limit =
+          (std::min)(current_input.length(), prism.max_key_length());
+      const std::string_view literal_mask =
+          key_xlit_literal_ ? std::string_view(*key_xlit_literal_)
+                            : std::string_view();
+      set<pair<int, size_t>> seen;
+      for (size_t len = 1; len <= limit; ++len) {
+        vector<string> variants;
+        std::string_view mask_prefix;
+        if (begin_pos < literal_mask.size()) {
+          mask_prefix = literal_mask.substr(
+              begin_pos, (std::min)(len, literal_mask.size() - begin_pos));
+        }
+        key_xlit_->Expand(string(current_input.substr(0, len)), &variants, 256,
+                          mask_prefix);
+        for (const auto& variant : variants) {
+          int value = -1;
+          if (prism.GetValue(variant, &value) &&
+              seen.emplace(value, len).second) {
+            matches.emplace_back(Prism::Match{value, len});
+          }
+        }
+      }
+    } else if (canonicalizer_) {
       const size_t limit =
           (std::min)(current_input.length(), prism.max_key_length());
       string syllable;
